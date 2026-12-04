@@ -69,6 +69,10 @@
             background-color: #6c757d;
         }
 
+        .result-indeterminate {
+            background-color: #854d0e;
+        }
+
         .result-error {
             background-color: #dc3545;
         }
@@ -104,7 +108,7 @@
                         aria-hidden="true"></span>
                 </button>
             </form>
-            <div id="result" class="text-center mt-3"></div>
+            <div id="result" class="text-center mt-3" aria-live="polite"></div>
         </div>
         <div class="card-footer text-center text-muted">
             <a href="https://github.com/tigpt/AWSorNOT">Made with ❤️ by AWS UG Lisbon</a>
@@ -126,7 +130,7 @@
             btnText.textContent = 'Checking...';
             spinner.classList.remove('d-none');
             btn.disabled = true;
-            resultDiv.innerHTML = '';
+            resultDiv.replaceChildren();
 
             fetch('https://api.awsornot.com/scan', {
                 method: 'POST',
@@ -135,29 +139,45 @@
                 },
                 body: JSON.stringify(data)
             })
-                .then(response => response.json())
+                .then(response => {
+                    if (!response.ok) throw new Error('Scan request failed');
+                    return response.json();
+                })
                 .then(data => {
                     spinner.classList.add('d-none');
                     btnText.textContent = 'Check Now';
                     btn.disabled = false;
 
-                    let bgClass = data.aws_hosted ? 'result-success' : 'result-neutral';
-                    let icon = data.aws_hosted ? 'bi-cloud-check-fill' : 'bi-cloud-slash-fill';
-
-                    // Extract AWS service from message if available
-                    let service = '';
-                    if (data.aws_hosted) {
-                        const serviceMatch = data.message.match(/\(([^)]+)\)/);
-                        service = serviceMatch ? serviceMatch[1] : "AWS Service";
+                    if (typeof data?.aws_hosted !== 'boolean' || typeof data.message !== 'string') {
+                        throw new Error('Unexpected scan response');
                     }
 
-                    // Format timestamp if available
-                    const timestamp = data.timestamp ? new Date(data.timestamp).toLocaleString() : 'N/A';
-
+                    const statusStyles = new Map([
+                        ['aws_detected', ['result-success', 'bi-cloud-check-fill', 'AWS detected']],
+                        ['no_aws_signal', ['result-neutral', 'bi-cloud-slash-fill', 'No AWS signal']],
+                        ['indeterminate', ['result-indeterminate', 'bi-question-circle-fill', 'Couldn’t determine']]
+                    ]);
+                    const detection = data.detection;
+                    const style = statusStyles.get(detection?.status);
+                    const hasDetection = Boolean(style) && typeof detection.explanation === 'string'
+                        && detection.explanation.trim() !== '';
+                    const [bgClass, icon, headline] = hasDetection ? style : [
+                        data.aws_hosted ? 'result-success' : 'result-neutral',
+                        data.aws_hosted ? 'bi-cloud-check-fill' : 'bi-cloud-slash-fill',
+                        data.message
+                    ];
+                    const service = !hasDetection && data.aws_hosted
+                        ? data.message.match(/\(([^)]+)\)/)?.[1] || 'AWS Service'
+                        : '';
+                    const checkedAt = new Date(data.timestamp || '');
+                    const timestamp = Number.isNaN(checkedAt.getTime()) ? 'N/A' : checkedAt.toLocaleString();
                     resultDiv.innerHTML = `
                         <div class="result-box ${bgClass}">
-                          <i class="bi ${icon}" style="font-size: 1.5rem;"></i>
-                          <span>${data.message}</span>
+                          <i class="bi ${icon}" style="font-size: 1.5rem;" aria-hidden="true"></i>
+                          <div>
+                            <span class="result-headline"></span>
+                            <small class="result-explanation" hidden></small>
+                          </div>
                         </div>
                         <div class="details-section mt-3">
                           <button class="btn btn-sm btn-outline-secondary w-100" type="button" data-bs-toggle="collapse" data-bs-target="#detailsCollapse">
@@ -167,25 +187,37 @@
                             <div class="card card-body">
                               <ul class="list-group list-group-flush">
                                 <li class="list-group-item d-flex justify-content-between">
-                                  <span>URL:</span> <strong>${data.url}</strong>
+                                  <span>URL:</span> <strong class="scan-url"></strong>
                                 </li>
                                 <li class="list-group-item d-flex justify-content-between">
-                                  <span>Domain:</span> <strong>${data.domain}</strong>
+                                  <span>Domain:</span> <strong class="scan-domain"></strong>
                                 </li>
                                 
                                 ${data.cached ? '<li class="list-group-item d-flex justify-content-between"><span>Result from cache:</span> <span class="badge bg-info">Yes</span></li>' : ''}
-                                ${data.aws_hosted ? `<li class="list-group-item d-flex justify-content-between"><span>AWS Service:</span> <strong>${service}</strong></li>` : ''}
+                                ${service ? '<li class="list-group-item d-flex justify-content-between"><span>AWS Service:</span> <strong class="scan-service"></strong></li>' : ''}
                                 <li class="list-group-item d-flex justify-content-between">
-                                  <span>Checked at:</span> <strong>${timestamp}</strong>
+                                  <span>Checked at:</span> <strong class="scan-timestamp"></strong>
                                 </li>
                                 <li class="list-group-item d-flex justify-content-between">
-                                  <span>Details:</span> <strong>${data.message}</strong>
+                                  <span>Details:</span> <strong class="scan-details"></strong>
                                 </li>
                               </ul>
                             </div>
                           </div>
                         </div>
                     `;
+                    resultDiv.querySelector('.result-headline').textContent = headline;
+                    if (hasDetection) {
+                        const explanation = resultDiv.querySelector('.result-explanation');
+                        explanation.textContent = detection.explanation;
+                        explanation.hidden = false;
+                        explanation.classList.add('d-block');
+                    }
+                    resultDiv.querySelector('.scan-url').textContent = data.url ?? url;
+                    resultDiv.querySelector('.scan-domain').textContent = data.domain ?? 'N/A';
+                    resultDiv.querySelector('.scan-timestamp').textContent = timestamp;
+                    resultDiv.querySelector('.scan-details').textContent = data.message;
+                    if (service) resultDiv.querySelector('.scan-service').textContent = service;
                 })
                 .catch(error => {
                     spinner.classList.add('d-none');
