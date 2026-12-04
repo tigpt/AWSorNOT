@@ -67,12 +67,26 @@ Try it live: [AWSorNOT.com](https://awsornot.com)
 
 ```json
 {
-  "domain": "amazon.com",
+  "domain": "example.com",
   "message": "Hosted on AWS (AMAZON)",
   "aws_hosted": true,
-  "url": "https://amazon.com"
+  "url": "https://example.com",
+  "timestamp": "2026-01-01T00:00:00.000Z",
+  "cached": false,
+  "detection": {
+    "status": "aws_detected",
+    "explanation": "The resolved IPv4 address matched an AWS range. The origin may be hosted elsewhere."
+  }
 }
 ```
+
+The optional `detection` object adds context without replacing any existing response
+field. Its `status` is `aws_detected` for a published IPv4 range match,
+`no_aws_signal` for a checked IPv4 address with no match, or `indeterminate`
+when IPv4 DNS resolution fails. These results describe the visible IPv4 address,
+not necessarily the hosting provider behind a CDN. Clients must tolerate an
+absent `detection` object on older cached results and during a staged rollout.
+
 ---
 
 ## Community Initiative

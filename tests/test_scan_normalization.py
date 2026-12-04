@@ -46,7 +46,8 @@ class NormalizationTest(unittest.TestCase):
             detect.assert_not_called()
             result = scan.lambda_handler({"url": url, "scan_hostname": prepared["scan_hostname"]}, None)
             detect.assert_called_once_with("example.com")
-            self.assertEqual(result, {"url": url, "domain": "EXAMPLE.com:8080",
+            self.assertEqual({key: result[key] for key in ("url", "domain", "aws_hosted", "message")},
+                             {"url": url, "domain": "EXAMPLE.com:8080",
                                       "aws_hosted": True, "message": "Hosted on AWS (AMAZON)"})
             detect.reset_mock()
             scan.lambda_handler({"url": url}, None)
