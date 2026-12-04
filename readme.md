@@ -78,3 +78,12 @@ Try it live: [AWSorNOT.com](https://awsornot.com)
 ## Community Initiative
 
 This project is an initiative of the [AWS User Group Lisbon](https://lisbon.awsug.site/), collaboratively developed by its members. It serves as a hands-on learning and teaching tool to explore and demonstrate the power of AWS serverless services in a real-world application.
+
+### Deploying the hostname cache update
+
+Update the existing scan Lambda from `lambda/functions/check_url.py` before updating
+the state machine. The new workflow invokes that same function to prepare the cache
+key before looking in DynamoDB; the previous workflow can still invoke the updated
+Lambda. Roll back the state machine first if needed. The DynamoDB partition key and
+client API fields stay the same. Existing URL-keyed rows are bypassed, so the
+hostname cache starts cold. Do not delete the old rows as part of deployment.

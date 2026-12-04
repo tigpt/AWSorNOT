@@ -2,7 +2,9 @@ from aws_xray_sdk.core import xray_recorder
 import socket
 import requests
 import ipaddress
+import hashlib
 import json
+import re
 import time
 from urllib.parse import urlparse
 
@@ -17,6 +19,44 @@ def extract_domain(url):
     parsed_url = urlparse(url)
     # Return the network location part (domain)
     return parsed_url.netloc
+
+# Separate versioned namespaces for normalized and unrecognizable inputs.
+HOST_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+
+
+def prepare_scan(url):
+    """Determine the scan hostname and keep display fields request-specific."""
+    legacy_domain = extract_domain(url)
+    candidate = url.strip()
+    hostname = ""
+    try:
+        has_authority = candidate.startswith("//") or re.match(r"^[a-z][a-z0-9+.-]*://", candidate, re.I)
+        parsed = urlparse(candidate if has_authority else "//" + candidate)
+        if parsed.scheme in ("", "http", "https") and parsed.username is None:
+            # Accessing .port validates the numeric range as well as its spelling.
+            _ = parsed.port
+            if not (parsed.netloc.endswith(":") or any(c.isspace() for c in parsed.netloc)):
+                host = parsed.hostname or ""
+                if host.endswith("."):
+                    host = host[:-1]
+                host = host.encode("idna").decode("ascii").lower()
+                if 0 < len(host) <= 253 and all(HOST_LABEL.fullmatch(label) for label in host.split(".")):
+                    hostname = host
+    except ValueError:
+        # An invalid candidate must not poison the cache for a valid hostname.
+        pass
+
+    cache_key = (
+        "hostname:v1:" + hostname
+        if hostname
+        else "legacy:v1:" + hashlib.sha256(url.encode("utf-8")).hexdigest()
+    )
+    return {
+        "cache_key": cache_key,
+        "domain": legacy_domain or hostname,
+        "scan_hostname": hostname or legacy_domain,
+    }
+
 
 @xray_recorder.capture('fetch_aws_ip_ranges')
 def fetch_aws_ip_ranges():
@@ -57,8 +97,10 @@ def is_aws_hosted(url):
 def lambda_handler(event, context):
     # event contains the input data from Step Functions
     url = event['url']  # Extracting the URL passed from Step Functions
+    if event.get('action') == 'prepare_scan':
+        return prepare_scan(url)
     domain = extract_domain(url)
-    hosted, message = is_aws_hosted(domain)
+    hosted, message = is_aws_hosted(event.get('scan_hostname', domain))
 
     return {
         'url': url,
