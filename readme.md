@@ -109,3 +109,5 @@ hostname cache starts cold. Do not delete the old rows as part of deployment.
 The workflow does not cache DNS resolution failures, and bypasses any existing
 hostname-cache entry with that result. A failed lookup still returns the same
 response fields; the next request can retry DNS immediately.
+
+See [the staging deployment runbook](doc/staging-deployment.md) for the staging-only GitHub Actions workflow.
