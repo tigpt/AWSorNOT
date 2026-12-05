@@ -37,11 +37,15 @@ def render(template, data):
 def matches(rule, data):
     if "And" in rule:
         return all(matches(child, data) for child in rule["And"])
+    if "Or" in rule:
+        return any(matches(child, data) for child in rule["Or"])
     if "Not" in rule:
         return not matches(rule["Not"], data)
     value = lookup(rule["Variable"], data)
     if "IsPresent" in rule:
         return (value is not MISSING) is rule["IsPresent"]
+    if "IsString" in rule:
+        return isinstance(value, str) is rule["IsString"]
     if "StringEquals" in rule:
         return value == rule["StringEquals"]
     if "BooleanEquals" in rule:
@@ -97,10 +101,12 @@ class ScanDNSCacheTest(unittest.TestCase):
                           side_effect=[socket.gaierror(socket.EAI_AGAIN, "temporary"), "192.0.2.1"]) as resolve, \
              patch.object(scan, "fetch_aws_ip_ranges",
                           return_value=[{"ip_prefix": "192.0.2.0/24", "service": "AMAZON"}]):
-            self.assertEqual(run_scan(first_url, cache), {
+            failed = run_scan(first_url, cache)
+            self.assertEqual({key: value for key, value in failed.items() if key != "detection"}, {
                 "url": first_url, "domain": "example.com", "message": "DNS resolution failed",
                 "aws_hosted": False, "timestamp": NOW, "cached": False,
             })
+            self.assertEqual(failed["detection"]["status"], "indeterminate")
             self.assertEqual(cache, {})
             fresh = run_scan(second_url, cache)
             self.assertTrue(fresh["aws_hosted"])

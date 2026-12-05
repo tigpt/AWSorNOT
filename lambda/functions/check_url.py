@@ -12,6 +12,7 @@ from urllib.parse import urlparse
 aws_prefixes = None
 last_update_time = 0
 CACHE_TTL = 3600  # Cache TTL in seconds (1 hour)
+DNS_FAILURE_MESSAGE = "DNS resolution failed"
 
 @xray_recorder.capture('extract_domain')
 def extract_domain(url):
@@ -81,7 +82,7 @@ def is_aws_hosted(url):
         # Resolve IP address of the URL
         ip_address = socket.gethostbyname(url)
     except socket.gaierror:
-        return False, "DNS resolution failed"
+        return False, DNS_FAILURE_MESSAGE
 
     # Get the latest AWS IP ranges
     prefixes = fetch_aws_ip_ranges()
@@ -92,6 +93,24 @@ def is_aws_hosted(url):
         if ipaddress.ip_address(ip_address) in network:
             return True, f"Hosted on AWS ({prefix['service']})"
     return False, "Not hosted on AWS"
+
+def describe_detection(hosted, message):
+    # The legacy boolean is also false when DNS cannot be resolved.
+    if message == DNS_FAILURE_MESSAGE:
+        return {
+            'status': 'indeterminate',
+            'explanation': 'Could not resolve an IPv4 address for this hostname.',
+        }
+    if hosted:
+        return {
+            'status': 'aws_detected',
+            'explanation': 'The resolved IPv4 address matched an AWS range. The origin may be hosted elsewhere.',
+        }
+    return {
+        'status': 'no_aws_signal',
+        'explanation': 'The resolved IPv4 address did not match an AWS range. This does not rule out an AWS origin.',
+    }
+
 
 @xray_recorder.capture('handler')
 def lambda_handler(event, context):
@@ -106,5 +125,6 @@ def lambda_handler(event, context):
         'url': url,
         'domain': domain,
         'aws_hosted': hosted,
-        'message': message
+        'message': message,
+        'detection': describe_detection(hosted, message),
     }

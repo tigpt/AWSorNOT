@@ -89,10 +89,59 @@
         {
           "Variable": "$.ttl_check.valid",
           "BooleanEquals": true,
-          "Next": "Return Cached"
+          "Next": "Cached Detection Available?"
         }
       ],
       "Default": "Lambda_Clean_Request"
+    },
+    "Cached Detection Available?": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "And": [
+            {
+              "Variable": "$.ddb.Item.detection.M.status.S",
+              "IsPresent": true
+            },
+            {
+              "Variable": "$.ddb.Item.detection.M.status.S",
+              "IsString": true
+            },
+            {
+              "Variable": "$.ddb.Item.detection.M.explanation.S",
+              "IsPresent": true
+            },
+            {
+              "Variable": "$.ddb.Item.detection.M.explanation.S",
+              "IsString": true
+            },
+            {
+              "Or": [
+                {
+                  "Variable": "$.ddb.Item.detection.M.status.S",
+                  "StringEquals": "aws_detected"
+                },
+                {
+                  "Variable": "$.ddb.Item.detection.M.status.S",
+                  "StringEquals": "no_aws_signal"
+                },
+                {
+                  "Variable": "$.ddb.Item.detection.M.status.S",
+                  "StringEquals": "indeterminate"
+                }
+              ]
+            },
+            {
+              "Not": {
+                "Variable": "$.ddb.Item.detection.M.explanation.S",
+                "StringEquals": ""
+              }
+            }
+          ],
+          "Next": "Return Cached With Detection"
+        }
+      ],
+      "Default": "Return Cached"
     },
     "Return Cached": {
       "Type": "Pass",
@@ -106,6 +155,22 @@
       },
       "End": true
     },
+    "Return Cached With Detection": {
+      "Type": "Pass",
+      "Parameters": {
+        "url.$": "$.url",
+        "message.$": "$.ddb.Item.message.S",
+        "domain.$": "$.prepared.domain",
+        "aws_hosted.$": "$.ddb.Item.aws_hosted.BOOL",
+        "timestamp.$": "$.ddb.Item.timestamp.S",
+        "cached": true,
+        "detection": {
+          "status.$": "$.ddb.Item.detection.M.status.S",
+          "explanation.$": "$.ddb.Item.detection.M.explanation.S"
+        }
+      },
+      "End": true
+    },
     "Lambda_Clean_Request": {
       "Type": "Task",
       "Resource": "arn:aws:lambda:eu-west-1:730335486266:function:api_awsornot_com_scan_Clean_Request",
@@ -114,7 +179,56 @@
         "scan_hostname.$": "$.prepared.scan_hostname"
       },
       "ResultPath": "$.lambdaResult",
-      "Next": "DNS Resolution Failed?"
+      "Next": "Fresh Detection Available?"
+    },
+    "Fresh Detection Available?": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "And": [
+            {
+              "Variable": "$.lambdaResult.detection.status",
+              "IsPresent": true
+            },
+            {
+              "Variable": "$.lambdaResult.detection.status",
+              "IsString": true
+            },
+            {
+              "Variable": "$.lambdaResult.detection.explanation",
+              "IsPresent": true
+            },
+            {
+              "Variable": "$.lambdaResult.detection.explanation",
+              "IsString": true
+            },
+            {
+              "Or": [
+                {
+                  "Variable": "$.lambdaResult.detection.status",
+                  "StringEquals": "aws_detected"
+                },
+                {
+                  "Variable": "$.lambdaResult.detection.status",
+                  "StringEquals": "no_aws_signal"
+                },
+                {
+                  "Variable": "$.lambdaResult.detection.status",
+                  "StringEquals": "indeterminate"
+                }
+              ]
+            },
+            {
+              "Not": {
+                "Variable": "$.lambdaResult.detection.explanation",
+                "StringEquals": ""
+              }
+            }
+          ],
+          "Next": "Enriched DNS Resolution Failed?"
+        }
+      ],
+      "Default": "DNS Resolution Failed?"
     },
     "DNS Resolution Failed?": {
       "Type": "Choice",
@@ -126,6 +240,25 @@
         }
       ],
       "Default": "Put in DynamoDB"
+    },
+    "Enriched DNS Resolution Failed?": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Or": [
+            {
+              "Variable": "$.lambdaResult.message",
+              "StringEquals": "DNS resolution failed"
+            },
+            {
+              "Variable": "$.lambdaResult.detection.status",
+              "StringEquals": "indeterminate"
+            }
+          ],
+          "Next": "Return Lambda Result With Detection"
+        }
+      ],
+      "Default": "Put With Detection in DynamoDB"
     },
     "Put in DynamoDB": {
       "Type": "Task",
@@ -156,6 +289,45 @@
       "ResultPath": "$.ddbPut",
       "Next": "Return Lambda Result"
     },
+    "Put With Detection in DynamoDB": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::dynamodb:putItem",
+      "Parameters": {
+        "TableName": "scan",
+        "Item": {
+          "url": {
+            "S.$": "$.prepared.cache_key"
+          },
+          "message": {
+            "S.$": "$.lambdaResult.message"
+          },
+          "domain": {
+            "S.$": "$.prepared.domain"
+          },
+          "aws_hosted": {
+            "BOOL.$": "$.lambdaResult.aws_hosted"
+          },
+          "timestamp": {
+            "S.$": "$$.State.EnteredTime"
+          },
+          "cache_key_version": {
+            "N": "1"
+          },
+          "detection": {
+            "M": {
+              "status": {
+                "S.$": "$.lambdaResult.detection.status"
+              },
+              "explanation": {
+                "S.$": "$.lambdaResult.detection.explanation"
+              }
+            }
+          }
+        }
+      },
+      "ResultPath": "$.ddbPut",
+      "Next": "Return Lambda Result With Detection"
+    },
     "Return Lambda Result": {
       "Type": "Pass",
       "Parameters": {
@@ -165,6 +337,22 @@
         "aws_hosted.$": "$.lambdaResult.aws_hosted",
         "timestamp.$": "$$.State.EnteredTime",
         "cached": false
+      },
+      "End": true
+    },
+    "Return Lambda Result With Detection": {
+      "Type": "Pass",
+      "Parameters": {
+        "url.$": "$.url",
+        "message.$": "$.lambdaResult.message",
+        "domain.$": "$.prepared.domain",
+        "aws_hosted.$": "$.lambdaResult.aws_hosted",
+        "timestamp.$": "$$.State.EnteredTime",
+        "cached": false,
+        "detection": {
+          "status.$": "$.lambdaResult.detection.status",
+          "explanation.$": "$.lambdaResult.detection.explanation"
+        }
       },
       "End": true
     }
