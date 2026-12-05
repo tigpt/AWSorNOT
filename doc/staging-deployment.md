@@ -86,9 +86,11 @@ Lambda execution roles; it does not need IAM write or role-passing permissions.
 
 ## Run and verify
 
-- First run **Scan backend** on **main** with **validate** (the default).
-  It checks the AWS account, staging resources, and rendered definition without
-  updating anything.
+- Once this workflow is on **main**, run **Scan backend** on **main** with
+  **auth-only** (the default). It assumes the OIDC role and verifies the caller
+  account with AWS STS. It does not need or modify any backend resources.
+- When the staging stack exists, run **validate**. It checks the AWS account,
+  staging resources, and rendered definition without updating anything.
 - Then explicitly choose **deploy**, or advance **deploy/staging** to a reviewed
   commit already on **main**. The latter is the path for an authorized deployer
   who can update GitHub refs but cannot run a dispatch. Merge to **main** alone

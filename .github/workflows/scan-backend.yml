@@ -6,10 +6,10 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Validate staging or deploy this main revision
+        description: Test AWS login, validate staging resources, or deploy this main revision
         type: choice
-        options: [validate, deploy]
-        default: validate
+        options: [auth-only, validate, deploy]
+        default: auth-only
 
 permissions:
   contents: read
@@ -42,7 +42,7 @@ jobs:
       STAGING_ACCOUNT_ID: ${{ vars.STAGING_ACCOUNT_ID }}
       STAGING_ROLE_ARN: ${{ vars.STAGING_ROLE_ARN }}
       AWS_REGION: ${{ vars.STAGING_AWS_REGION }}
-      MODE: ${{ inputs.mode || 'deploy' }}
+      MODE: ${{ github.event_name == 'push' && 'deploy' || inputs.mode || 'auth-only' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,5 +63,12 @@ jobs:
           allowed-account-ids: ${{ env.STAGING_ACCOUNT_ID }}
           role-session-name: awsornot-staging-${{ github.run_id }}
           role-duration-seconds: 900
+      - name: Verify the staging AWS identity
+        if: env.MODE == 'auth-only'
+        run: |
+          account="$(aws sts get-caller-identity --query Account --output text)"
+          [[ "$account" == "$STAGING_ACCOUNT_ID" ]]
+          echo "GitHub OIDC authenticated to the configured staging account."
       - name: Validate or deploy the staging backend
+        if: env.MODE != 'auth-only'
         run: python3 scripts/staging_deploy.py "$MODE"
