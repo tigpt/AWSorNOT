@@ -88,6 +88,8 @@ field. Its `status` is `aws_detected` for a published IPv4 range match,
 when IPv4 DNS resolution fails. These results describe the visible IPv4 address,
 not necessarily the hosting provider behind a CDN. Clients must tolerate an
 absent `detection` object on older cached results and during a staged rollout.
+DNS failures still return the legacy response with optional `indeterminate`
+details, but are never saved to the hostname cache.
 
 ---
 
@@ -103,3 +105,7 @@ key before looking in DynamoDB; the previous workflow can still invoke the updat
 Lambda. Roll back the state machine first if needed. The DynamoDB partition key and
 client API fields stay the same. Existing URL-keyed rows are bypassed, so the
 hostname cache starts cold. Do not delete the old rows as part of deployment.
+
+The workflow does not cache DNS resolution failures, and bypasses any existing
+hostname-cache entry with that result. A failed lookup still returns the same
+response fields; the next request can retry DNS immediately.

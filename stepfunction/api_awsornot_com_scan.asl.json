@@ -55,6 +55,16 @@
             {
               "Variable": "$.ddb.Item.cache_key_version.N",
               "StringEquals": "1"
+            },
+            {
+              "Variable": "$.ddb.Item.message.S",
+              "IsPresent": true
+            },
+            {
+              "Not": {
+                "Variable": "$.ddb.Item.message.S",
+                "StringEquals": "DNS resolution failed"
+              }
             }
           ],
           "Next": "Check Timestamp Validity"
@@ -215,10 +225,40 @@
               }
             }
           ],
-          "Next": "Put With Detection in DynamoDB"
+          "Next": "Enriched DNS Resolution Failed?"
+        }
+      ],
+      "Default": "DNS Resolution Failed?"
+    },
+    "DNS Resolution Failed?": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.lambdaResult.message",
+          "StringEquals": "DNS resolution failed",
+          "Next": "Return Lambda Result"
         }
       ],
       "Default": "Put in DynamoDB"
+    },
+    "Enriched DNS Resolution Failed?": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Or": [
+            {
+              "Variable": "$.lambdaResult.message",
+              "StringEquals": "DNS resolution failed"
+            },
+            {
+              "Variable": "$.lambdaResult.detection.status",
+              "StringEquals": "indeterminate"
+            }
+          ],
+          "Next": "Return Lambda Result With Detection"
+        }
+      ],
+      "Default": "Put With Detection in DynamoDB"
     },
     "Put in DynamoDB": {
       "Type": "Task",

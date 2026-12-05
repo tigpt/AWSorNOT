@@ -105,7 +105,7 @@ class ScanDetectionTests(unittest.TestCase):
         for key, typ in LEGACY_TYPES.items():
             self.assertIs(type(actual[key]), typ)
 
-    def assert_round_trip(self, ip, legacy_message, expected_status, hosted):
+    def assert_round_trip(self, ip, legacy_message, expected_status, hosted, *, cacheable=True):
         module = handler_module()
         prefixes = [{"ip_prefix": "192.0.2.0/24", "service": "EXAMPLE"}]
         with patch.dict(module, {"fetch_aws_ip_ranges": lambda: prefixes}), patch.object(
@@ -120,6 +120,9 @@ class ScanDetectionTests(unittest.TestCase):
         self.assert_legacy(fresh, legacy, cached=False)
         self.assertEqual(fresh["detection"]["status"], expected_status)
         self.assertTrue(fresh["detection"]["explanation"])
+        if not cacheable:
+            self.assertIsNone(saved)
+            return
         cached, written = run_workflow(item=saved)
         self.assert_legacy(cached, legacy, cached=True)
         self.assertEqual(cached["detection"], fresh["detection"])
@@ -132,10 +135,17 @@ class ScanDetectionTests(unittest.TestCase):
         self.assert_round_trip("203.0.113.17", "Not hosted on AWS", "no_aws_signal", False)
 
     def test_dns_failure(self):
-        self.assert_round_trip(None, "DNS resolution failed", "indeterminate", False)
+        self.assert_round_trip(None, "DNS resolution failed", "indeterminate", False, cacheable=False)
+
+    def test_old_lambda_dns_failure_is_not_cached(self):
+        legacy = {"url": ORIGINAL_URL, "domain": "example.com", "message": "DNS resolution failed", "aws_hosted": False}
+        fresh, written = run_workflow(fresh=legacy)
+        self.assert_legacy(fresh, legacy, cached=False)
+        self.assertNotIn("detection", fresh)
+        self.assertIsNone(written)
 
     def test_old_lambda_and_old_cache_format(self):
-        legacy = {"url": ORIGINAL_URL, "domain": "example.com", "message": "DNS resolution failed", "aws_hosted": False}
+        legacy = {"url": ORIGINAL_URL, "domain": "example.com", "message": "Not hosted on AWS", "aws_hosted": False}
         fresh, saved = run_workflow(fresh=legacy)
         self.assert_legacy(fresh, legacy, cached=False)
         self.assertNotIn("detection", fresh)
