@@ -104,6 +104,28 @@
             {
               "Variable": "$.ddb.Item.detection.M.explanation.S",
               "IsString": true
+            },
+            {
+              "Or": [
+                {
+                  "Variable": "$.ddb.Item.detection.M.status.S",
+                  "StringEquals": "aws_detected"
+                },
+                {
+                  "Variable": "$.ddb.Item.detection.M.status.S",
+                  "StringEquals": "no_aws_signal"
+                },
+                {
+                  "Variable": "$.ddb.Item.detection.M.status.S",
+                  "StringEquals": "indeterminate"
+                }
+              ]
+            },
+            {
+              "Not": {
+                "Variable": "$.ddb.Item.detection.M.explanation.S",
+                "StringEquals": ""
+              }
             }
           ],
           "Next": "Return Cached With Detection"
@@ -169,6 +191,28 @@
             {
               "Variable": "$.lambdaResult.detection.explanation",
               "IsString": true
+            },
+            {
+              "Or": [
+                {
+                  "Variable": "$.lambdaResult.detection.status",
+                  "StringEquals": "aws_detected"
+                },
+                {
+                  "Variable": "$.lambdaResult.detection.status",
+                  "StringEquals": "no_aws_signal"
+                },
+                {
+                  "Variable": "$.lambdaResult.detection.status",
+                  "StringEquals": "indeterminate"
+                }
+              ]
+            },
+            {
+              "Not": {
+                "Variable": "$.lambdaResult.detection.explanation",
+                "StringEquals": ""
+              }
             }
           ],
           "Next": "Put With Detection in DynamoDB"
@@ -265,7 +309,10 @@
         "aws_hosted.$": "$.lambdaResult.aws_hosted",
         "timestamp.$": "$$.State.EnteredTime",
         "cached": false,
-        "detection.$": "$.lambdaResult.detection"
+        "detection": {
+          "status.$": "$.lambdaResult.detection.status",
+          "explanation.$": "$.lambdaResult.detection.explanation"
+        }
       },
       "End": true
     }

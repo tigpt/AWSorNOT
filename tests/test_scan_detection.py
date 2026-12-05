@@ -40,6 +40,10 @@ def parameters(spec, state):
 def matches(rule, state):
     if "And" in rule:
         return all(matches(part, state) for part in rule["And"])
+    if "Or" in rule:
+        return any(matches(part, state) for part in rule["Or"])
+    if "Not" in rule:
+        return not matches(rule["Not"], state)
     try:
         value = resolve(rule["Variable"], state)
     except KeyError:
@@ -156,6 +160,28 @@ class ScanDetectionTests(unittest.TestCase):
         self.assert_legacy(cached, {**legacy, "url": other_url, "domain": "EXAMPLE.com:8080"}, cached=True)
         self.assertEqual(cached["detection"], detection)
         self.assertIsNone(written)
+
+    def test_invalid_detection_is_omitted_from_fresh_results_and_cache_hits(self):
+        legacy = {"url": ORIGINAL_URL, "domain": "example.com", "message": "Not hosted on AWS", "aws_hosted": False}
+        for detection in ({"status": "future_status", "explanation": "Unknown status."},
+                          {"status": "no_aws_signal", "explanation": ""}):
+            with self.subTest(detection=detection):
+                fresh, item = run_workflow(fresh={**legacy, "detection": detection})
+                self.assert_legacy(fresh, legacy, cached=False)
+                self.assertNotIn("detection", fresh)
+                self.assertNotIn("detection", item)
+                item["detection"] = {"M": {key: {"S": value} for key, value in detection.items()}}
+                cached, _ = run_workflow(item=item)
+                self.assert_legacy(cached, legacy, cached=True)
+                self.assertNotIn("detection", cached)
+
+    def test_extra_detection_fields_are_not_passed_through(self):
+        legacy = {"url": ORIGINAL_URL, "domain": "example.com", "message": "Not hosted on AWS", "aws_hosted": False}
+        expected = {"status": "no_aws_signal", "explanation": "No matched range."}
+        fresh, item = run_workflow(fresh={**legacy, "detection": {**expected, "debug": "not public"}})
+        self.assertEqual(fresh["detection"], expected)
+        cached, _ = run_workflow(item=item)
+        self.assertEqual(cached["detection"], expected)
 
     def test_ip_range_failure_is_not_reclassified(self):
         module = handler_module()

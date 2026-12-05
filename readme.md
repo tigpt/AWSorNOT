@@ -65,6 +65,8 @@ Try it live: [AWSorNOT.com](https://awsornot.com)
 
 ## Example Response
 
+Illustrative fixture, not a live scan of `example.com`:
+
 ```json
 {
   "domain": "example.com",
