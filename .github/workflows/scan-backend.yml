@@ -1,0 +1,67 @@
+name: Scan backend
+on:
+  pull_request:
+  push:
+    branches: [main, deploy/staging]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Validate staging or deploy this main revision
+        type: choice
+        options: [validate, deploy]
+        default: validate
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s tests -v
+
+  staging:
+    needs: verify
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/deploy/staging')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: awsornot-staging
+    concurrency:
+      group: awsornot-staging
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      STAGING_ACCOUNT_ID: ${{ vars.STAGING_ACCOUNT_ID }}
+      STAGING_ROLE_ARN: ${{ vars.STAGING_ROLE_ARN }}
+      AWS_REGION: ${{ vars.STAGING_AWS_REGION }}
+      MODE: ${{ inputs.mode || 'deploy' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require a revision on main and explicit staging configuration
+        run: |
+          git merge-base --is-ancestor HEAD origin/main
+          [[ "$STAGING_ACCOUNT_ID" =~ ^[0-9]{12}$ ]]
+          [[ "$AWS_REGION" =~ ^[a-z]{2}-[a-z]+-[0-9]+$ ]]
+          expected="arn:aws:iam::$STAGING_ACCOUNT_ID:role/awsornot-staging-github-deploy"
+          [[ "$STAGING_ROLE_ARN" == "$expected" ]]
+      - name: Assume the staging deploy role
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          aws-region: ${{ env.AWS_REGION }}
+          role-to-assume: ${{ env.STAGING_ROLE_ARN }}
+          allowed-account-ids: ${{ env.STAGING_ACCOUNT_ID }}
+          role-session-name: awsornot-staging-${{ github.run_id }}
+          role-duration-seconds: 900
+      - name: Validate or deploy the staging backend
+        run: python3 scripts/staging_deploy.py "$MODE"
