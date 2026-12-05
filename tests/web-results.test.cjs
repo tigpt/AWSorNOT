@@ -85,3 +85,22 @@ test('stays in the error state for non-success HTTP responses', async t => {
     assert.ok(result.querySelector('.result-error'));
     assert.equal(result.querySelector('.result-neutral'), null);
 });
+
+test('keeps AWS Service in the expanded details for an enriched positive result', async t => {
+    const result = await submit(t, {
+        ...legacy,
+        detection: { status: 'aws_detected', explanation: 'CloudFront detected; origin unknown.' }
+    });
+    assert.equal(content(result, '.scan-service'), 'CLOUDFRONT');
+    const details = result.querySelector('button[data-bs-toggle="collapse"]');
+    assert.equal(details.getAttribute('aria-expanded'), 'false');
+    assert.ok(result.querySelector('#' + details.getAttribute('aria-controls')));
+});
+
+test('rejects malformed success payloads instead of showing a negative scan', async t => {
+    for (const payload of [null, { message: 'Not a valid scan result' }]) {
+        const result = await submit(t, payload);
+        assert.ok(result.querySelector('.result-error'));
+        assert.equal(result.querySelector('.result-neutral'), null);
+    }
+});

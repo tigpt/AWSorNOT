@@ -120,7 +120,7 @@
     <script>
         document.getElementById('urlForm').addEventListener('submit', function (event) {
             event.preventDefault();
-            const btn = document.querySelector('button');
+            const btn = event.currentTarget.querySelector('button[type="submit"]');
             const btnText = document.getElementById('btn-text');
             const spinner = document.getElementById('loading-spinner');
             const resultDiv = document.getElementById('result');
@@ -166,7 +166,7 @@
                         data.aws_hosted ? 'bi-cloud-check-fill' : 'bi-cloud-slash-fill',
                         data.message
                     ];
-                    const service = !hasDetection && data.aws_hosted
+                    const service = data.aws_hosted && (!hasDetection || detection.status === 'aws_detected')
                         ? data.message.match(/\(([^)]+)\)/)?.[1] || 'AWS Service'
                         : '';
                     const checkedAt = new Date(data.timestamp || '');
@@ -180,8 +180,8 @@
                           </div>
                         </div>
                         <div class="details-section mt-3">
-                          <button class="btn btn-sm btn-outline-secondary w-100" type="button" data-bs-toggle="collapse" data-bs-target="#detailsCollapse">
-                            Show Details <i class="bi bi-chevron-down"></i>
+                          <button class="btn btn-sm btn-outline-secondary w-100" type="button" data-bs-toggle="collapse" data-bs-target="#detailsCollapse" aria-controls="detailsCollapse" aria-expanded="false">
+                            Show Details <i class="bi bi-chevron-down" aria-hidden="true"></i>
                           </button>
                           <div class="collapse mt-2" id="detailsCollapse">
                             <div class="card card-body">
@@ -226,7 +226,7 @@
                     console.error('Error:', error);
                     resultDiv.innerHTML = `
                         <div class="result-box result-error">
-                          <i class="bi bi-exclamation-triangle-fill" style="font-size: 1.5rem;"></i>
+                          <i class="bi bi-exclamation-triangle-fill" style="font-size: 1.5rem;" aria-hidden="true"></i>
                           <span>Error checking the URL. Please try again later.</span>
                         </div>
                     `;
